@@ -142,7 +142,6 @@ reviewRouter.get(
     const batches = await prisma.batch.findMany({
       where: {
         status: "DISTRICT_REVIEW",
-        districtCode,
         assignments: { some: { officerId: req.user!.id, active: true } },
       },
       orderBy: { updatedAt: "asc" },
@@ -172,7 +171,7 @@ reviewRouter.get(
     const districtCode = districtScope(req);
     const id = parseOrThrow(idParam, req.params.id, "Batch id must be a UUID");
     const batch = await prisma.batch.findFirst({
-      where: { id, districtCode, assignments: { some: { officerId: req.user!.id, active: true } } },
+      where: { id, assignments: { some: { officerId: req.user!.id, active: true } } },
       include: { ...include, decisions: true, candidates: { orderBy: { rowNumber: "asc" }, include: { result: true } } },
     });
     if (!batch) throw new HttpError(404, "BATCH_NOT_FOUND", "Batch not found");
@@ -225,7 +224,7 @@ reviewRouter.post(
         // Lock first, then read: simultaneous decisions on one batch run one after the other.
         await tx.$queryRaw`SELECT id FROM batches WHERE id = ${id} FOR UPDATE`;
         const batch = await tx.batch.findFirst({
-          where: { id, districtCode, assignments: { some: { officerId, active: true } } },
+          where: { id, assignments: { some: { officerId, active: true } } },
         });
         if (!batch) throw new HttpError(404, "BATCH_NOT_FOUND", "Batch not found");
         step(batch.status, ACTION[body.decision]); // refuses unless the batch is in district review

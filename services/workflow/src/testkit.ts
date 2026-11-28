@@ -22,14 +22,14 @@ export interface Actors {
   thr: string[]; // three Thrissur officers
 }
 
-interface DemoUser {
+export interface DemoUser {
   id: string;
   role: string;
   centreCode: string | null;
   districtCode: string | null;
 }
 
-async function loginAs(user: DemoUser): Promise<string> {
+export async function loginAs(user: DemoUser): Promise<string> {
   const res = await request(app).post("/auth/demo-login").send({ userId: user.id });
   expect(res.status).toBe(200);
   return res.body.token;

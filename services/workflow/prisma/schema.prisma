@@ -28,6 +28,8 @@ model User {
   centreCode   String?  // scope for centre users
   phone        String?  // fictional demo number, used later for delivery
   active       Boolean  @default(true)
+  onLeave      Boolean  @default(false)
+  onLeave      Boolean  @default(false)
   createdAt    DateTime @default(now())
 
   @@map("users")
@@ -93,6 +95,8 @@ model Batch {
   sourceFilename  String
   version         Int               @default(1) // optimistic-lock counter, used by approvals in 3C
   submissionCount Int               @default(0)
+  stageEnteredAt  DateTime          @default(now())
+  stageEnteredAt  DateTime          @default(now())
   decisions       ApprovalDecision[]
   assignments     ApprovalAssignment[]
   stageDecisions  StageDecision[]
@@ -241,4 +245,60 @@ model CandidateOverride {
 
   @@index([batchId])
   @@map("candidate_overrides")
+}
+
+// Every handover, by an officer, by the system (leave cover) or by the state office.
+model HandoverRecord {
+  id            String   @id @default(uuid())
+  batchId       String
+  round         Int
+  fromOfficerId String
+  toOfficerId   String
+  reason        String
+  initiatedBy   String
+  createdAt     DateTime @default(now())
+
+  @@index([batchId])
+  @@map("handover_records")
+}
+
+// One row per (batch, stage, kind): the unique key makes repeated sweeps harmless.
+model Escalation {
+  id        String   @id @default(uuid())
+  batchId   String
+  stageKey  String
+  kind      String
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@unique([batchId, stageKey, kind])
+  @@map("escalations")
+}
+
+// Every handover, by an officer, by the system (leave cover) or by the state office.
+model HandoverRecord {
+  id            String   @id @default(uuid())
+  batchId       String
+  round         Int
+  fromOfficerId String
+  toOfficerId   String
+  reason        String
+  initiatedBy   String
+  createdAt     DateTime @default(now())
+
+  @@index([batchId])
+  @@map("handover_records")
+}
+
+// One row per (batch, stage, kind): the unique key makes repeated sweeps harmless.
+model Escalation {
+  id        String   @id @default(uuid())
+  batchId   String
+  stageKey  String
+  kind      String
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@unique([batchId, stageKey, kind])
+  @@map("escalations")
 }
