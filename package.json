@@ -15,7 +15,9 @@
     "dev:certificate": "npm run dev -w @skillpass/certificate",
     "test:certificate": "npm run test -w @skillpass/certificate",
     "infra:up": "docker compose up -d postgres redpanda redis minio",
-    "test:workflow": "npm run test -w @skillpass/workflow"
+    "test:workflow": "npm run test -w @skillpass/workflow",
+    "test:delivery": "npm run test -w @skillpass/delivery",
+    "test:simulators": "npm run test -w @skillpass/simulators"
   },
   "engines": {
     "node": ">=22"

@@ -4,6 +4,7 @@ import express from "express";
 import { prisma } from "./db";
 import { errorHandler } from "./errors";
 import { buildRouter, type Deps } from "./routes";
+import { streamHandler } from "./stream";
 
 export function createApp(deps: Deps) {
   const app = express();
@@ -35,6 +36,7 @@ export function createApp(deps: Deps) {
     }
   });
 
+  app.get("/stream", streamHandler);
   app.use(buildRouter(deps));
   app.use(errorHandler);
   return app;

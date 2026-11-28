@@ -27,13 +27,14 @@ export async function cancelCertificate(actor: AuthUser, number: string, reason:
       data: { certificateId: c.id, reason, actorId: actor.id, at },
     });
     await applyLedgerEvent(tx, ev);
+    const checkedBy = (await tx.partnerCheck.findMany({ where: { certificateId: c.id }, select: { partnerId: true } })).map((x) => x.partnerId);
     await emit(tx, {
       eventType: "CertificateCancelled",
       aggregateType: "CERTIFICATE",
       aggregateId: c.id,
       aggregateVersion: ev.aggregateVersion,
       correlationId,
-      data: { certificateId: c.id, certificateNumber: c.certificateNumber, verificationId: c.verificationId, reason, cancelledAt: at },
+      data: { certificateId: c.id, certificateNumber: c.certificateNumber, verificationId: c.verificationId, reason, cancelledAt: at, checkedByPartnerIds: checkedBy },
     });
     return cacheKeys(c);
   });
@@ -135,6 +136,7 @@ export async function decideCorrection(
       where: { id: req.id },
       data: { status: "APPROVED", decidedBy: actor.id, decisionReason: reason, decidedAt: at, replacementId: replacement.certificateId },
     });
+    const checkedBy = (await tx.partnerCheck.findMany({ where: { certificateId: old.id }, select: { partnerId: true } })).map((x) => x.partnerId);
     await emit(tx, {
       eventType: "CertificateReplaced",
       aggregateType: "CERTIFICATE",
@@ -149,6 +151,7 @@ export async function decideCorrection(
         replacementCertificateNumber: replacement.certificateNumber,
         reason,
         replacedAt: at.toISOString(),
+        checkedByPartnerIds: checkedBy,
       },
     });
     // The new certificate is announced like any issued one, so it is delivered to the candidate.

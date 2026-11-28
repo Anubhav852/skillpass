@@ -1,111 +1,37 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useMutation } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
 import { useNavigate } from "react-router-dom";
-import { api, describeError } from "../api";
-import { useAuth } from "../auth";
-import { ErrorBox, Loading } from "../components/Notice";
-import { roleConfig, type Role } from "../roles";
+import { z } from "zod";
+import { api, type Session } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { btn, card, ErrorBox, input } from "../lib/ui";
 
-interface DemoUser {
-  id: string;
-  name: string;
-  role: Role;
-  districtCode?: string | null;
-  centreCode?: string | null;
-}
+const schema = z
+  .object({ role: z.enum(["STATE", "CANDIDATE"]), phone: z.string().trim().optional() })
+  .refine((v) => v.role === "STATE" || (v.phone && v.phone.length >= 5), { message: "A candidate needs a phone number", path: ["phone"] });
 
-const PUBLIC = "special:public";
-const PARTNER = "special:partner";
-
-export function Login() {
+export default function Login() {
   const { login } = useAuth();
-  const navigate = useNavigate();
-  const [selected, setSelected] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const users = useQuery({
-    queryKey: ["demo-users"],
-    queryFn: () => api.get<{ users: DemoUser[] }>("/auth/demo-users"),
+  const nav = useNavigate();
+  const f = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), defaultValues: { role: "STATE" } });
+  const m = useMutation({
+    mutationFn: (v: z.infer<typeof schema>) => api<Session>("cert", "/auth/demo-login", { method: "POST", auth: false, body: { role: v.role, phone: v.phone || undefined } }),
+    onSuccess: (s) => { login(s); nav(s.user.role === "STATE" ? "/state" : "/candidate"); },
   });
-
-  async function onContinue() {
-    setError("");
-    if (selected === PUBLIC) return navigate("/verify");
-    if (selected === PARTNER) return navigate("/partner");
-    setBusy(true);
-    try {
-      const user = await login(selected);
-      navigate(roleConfig[user.role].path);
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const grouped = (Object.keys(roleConfig) as Role[]).map((role) => ({
-    role,
-    users: (users.data?.users ?? []).filter((u) => u.role === role),
-  }));
-
   return (
-    <div className="mx-auto mt-16 max-w-md rounded border border-slate-200 bg-white p-6">
-      <h1 className="text-xl font-semibold">SkillPass</h1>
-      <p className="mt-1 text-sm text-slate-600">
-        Demo sign-in. Choose who to sign in as. All accounts are fictional seed data.
-      </p>
-
-      <label htmlFor="actor" className="mt-5 block text-sm font-medium">
-        Sign in as
+    <form onSubmit={f.handleSubmit((v) => m.mutate(v))} className={`${card} max-w-sm space-y-3`}>
+      <h1 className="text-lg font-semibold">Demo sign-in</h1>
+      <label className="block text-sm">Role
+        <select className={input} {...f.register("role")}><option value="STATE">State office</option><option value="CANDIDATE">Candidate</option></select>
       </label>
-
-      {users.isLoading && <Loading text="Loading demo accounts..." />}
-      {users.isError && (
-        <div className="mt-2">
-          <ErrorBox>{describeError(users.error)}</ErrorBox>
-        </div>
-      )}
-
-      {users.isSuccess && (
-        <select
-          id="actor"
-          className="mt-1 w-full rounded border border-slate-300 bg-white p-2"
-          value={selected}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          <option value="">Select an actor...</option>
-          {grouped.map(({ role, users }) => (
-            <optgroup key={role} label={roleConfig[role].label}>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                  {u.centreCode ? ` - centre ${u.centreCode}` : ""}
-                  {!u.centreCode && u.districtCode ? ` - district ${u.districtCode}` : ""}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-          <optgroup label="No login needed">
-            <option value={PUBLIC}>Employer or public verifier</option>
-            <option value={PARTNER}>Partner job portal (API key)</option>
-          </optgroup>
-        </select>
-      )}
-
-      {error && (
-        <div className="mt-3">
-          <ErrorBox>{error}</ErrorBox>
-        </div>
-      )}
-
-      <button
-        className="mt-4 w-full rounded bg-slate-900 p-2 text-white disabled:opacity-40"
-        disabled={!selected || busy}
-        onClick={onContinue}
-      >
-        {busy ? "Signing in..." : "Continue"}
-      </button>
-    </div>
+      <label className="block text-sm">Phone (candidates only)
+        <input className={input} placeholder="+91…" {...f.register("phone")} />
+      </label>
+      {f.formState.errors.phone && <p role="alert" className="text-xs text-red-700">{f.formState.errors.phone.message}</p>}
+      {m.isError && <ErrorBox error={m.error} />}
+      <button className={btn} disabled={m.isPending}>{m.isPending ? "Signing in…" : "Sign in"}</button>
+      <p className="text-xs text-slate-500">Demo identity only. A real deployment uses an identity provider and OTP.</p>
+    </form>
   );
 }

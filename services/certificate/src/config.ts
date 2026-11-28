@@ -16,4 +16,5 @@ export const config = {
   demoAuth: process.env.DEMO_AUTH !== "false",
   publicLimitPerMinute: Number(process.env.PUBLIC_LIMIT_PER_MINUTE ?? 600),
   partnerDefaultLimit: Number(process.env.PARTNER_DEFAULT_LIMIT ?? 5000),
+  streamPollMs: Number(process.env.STREAM_POLL_MS ?? 1000),
 };

@@ -1,4 +1,7 @@
-# Local development stack. Services are added part by part; the full app joins in a later part.
+# Local development stack. Everything runs free and offline: no cloud account needed.
+# Start:  docker compose up --build -d
+# Stop:   docker compose down        (keeps your data volumes)
+# Wipe:   docker compose down -v     (DELETES all local demo data)
 services:
   postgres:
     image: postgres:16-alpine
@@ -53,20 +56,165 @@ services:
       retries: 10
 
   # S3-compatible private storage for certificate PDFs (no cloud account involved).
-  minio:
-    image: minio/minio:latest
-    container_name: skillpass-minio
-    command: server /data --console-address ":9001"
+  # MinIO's public images were withdrawn, so this uses Adobe S3Mock (open source, S3 API).
+  s3:
+    image: adobe/s3mock:latest
+    container_name: skillpass-s3
     environment:
-      MINIO_ROOT_USER: minio_local            # local-only defaults, not real secrets
-      MINIO_ROOT_PASSWORD: minio_local_pw
+      initialBuckets: skillpass-certificates
+      root: /data
+      retainFilesOnExit: "true"
     ports:
-      - "9100:9000"
-      - "9101:9001"
+      - "9100:9090"
     volumes:
-      - skillpass_minio:/data
+      - skillpass_s3:/data
+
+  # Makes sure the PDF bucket exists, then exits. Uses the certificate image's own S3 client.
+  minio-init:
+    build:
+      context: .
+      args:
+        SERVICE: certificate
+    container_name: skillpass-bucket-init
+    depends_on:
+      - s3
+    restart: "no"
+    entrypoint:
+      - node
+      - -e
+      - "const {S3Client,CreateBucketCommand}=require('@aws-sdk/client-s3');const c=new S3Client({region:'us-east-1',endpoint:'http://s3:9090',forcePathStyle:true,credentials:{accessKeyId:'local',secretAccessKey:'local-secret'}});(async()=>{for(let i=0;i<30;i++){try{await c.send(new CreateBucketCommand({Bucket:'skillpass-certificates'}));console.log('bucket created');return}catch(e){if(/Owned|Exists/.test(String(e.name||e.Code)))return console.log('bucket exists');await new Promise(r=>setTimeout(r,2000))}}process.exit(1)})()"
+
+  # Deterministic stand-ins for WhatsApp, SMS and partner portals.
+  simulators:
+    build:
+      context: .
+      args:
+        SERVICE: simulators
+    container_name: skillpass-simulators
+    environment:
+      SIM_PORT: "4010"
+      CALLBACK_SECRET: dev-only-callback-secret
+    ports:
+      - "4010:4010"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4010/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  workflow:
+    build:
+      context: .
+      args:
+        SERVICE: workflow
+    container_name: skillpass-workflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://workflow_user:workflow_local_pw@postgres:5432/workflow_db
+      WORKFLOW_PORT: "4001"
+      JWT_SECRET: local-dev-only-change-me
+      JWT_EXPIRES_IN: 1h
+      DEMO_LOGIN_ENABLED: "true"
+      DEMO_PASSWORD: demo-password
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_TOPIC: skillpass.events
+    ports:
+      - "4011:4001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  certificate:
+    build:
+      context: .
+      args:
+        SERVICE: certificate
+    container_name: skillpass-certificate
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://certificate_user:certificate_local_pw@postgres:5432/certificate_db
+      CERT_PORT: "4002"
+      PUBLIC_VERIFY_BASE_URL: http://localhost:5173/verify
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_TOPIC: skillpass.events
+      S3_ENDPOINT: http://s3:9090
+      S3_BUCKET: skillpass-certificates
+      S3_ACCESS_KEY: minio_local
+      S3_SECRET_KEY: minio_local_pw
+      REDIS_URL: redis://redis:6379
+      CERT_AUTH_SECRET: dev-only-secret-change-me
+      DEMO_AUTH: "true"
+    ports:
+      - "4002:4002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  # Notification and partner-webhook worker. Own database (worker_db), own login (worker_user).
+  delivery:
+    build:
+      context: .
+      args:
+        SERVICE: delivery
+    container_name: skillpass-delivery
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redpanda:
+        condition: service_healthy
+      simulators:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://worker_user:worker_local_pw@postgres:5432/worker_db?schema=delivery
+      DELIVERY_PORT: "4003"
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_TOPIC: skillpass.events
+      CERT_AUTH_SECRET: dev-only-secret-change-me
+      WHATSAPP_URL: http://simulators:4010/whatsapp
+      SMS_URL: http://simulators:4010/sms
+      CALLBACK_BASE_URL: http://delivery:4003
+      CALLBACK_SECRET: dev-only-callback-secret
+      PUBLIC_WEB_URL: http://localhost:5173
+    ports:
+      - "4003:4003"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4003/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: skillpass-web
+    depends_on:
+      certificate:
+        condition: service_healthy
+      delivery:
+        condition: service_healthy
+      workflow:
+        condition: service_healthy
+    ports:
+      - "5173:80"
 
 volumes:
   skillpass_pgdata:
   skillpass_redpanda:
-  skillpass_minio:
+  skillpass_s3:

@@ -2,20 +2,16 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// The browser calls /api/workflow/... and Vite forwards it to the workflow service.
-// This avoids CORS problems and keeps service URLs out of the browser code.
-const workflowUrl = process.env.WORKFLOW_URL ?? "http://localhost:4001";
+const proxy = (target: string, prefix: string) => ({ target, changeOrigin: true, rewrite: (p: string) => p.replace(new RegExp(`^${prefix}`), "") });
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     port: 5173,
     proxy: {
-      "/api/workflow": {
-        target: workflowUrl,
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/api\/workflow/, ""),
-      },
+      "/api/cert": proxy(process.env.CERT_URL ?? "http://localhost:4002", "/api/cert"),
+      "/api/delivery": proxy(process.env.DELIVERY_URL ?? "http://localhost:4003", "/api/delivery"),
+      "/api/workflow": proxy(process.env.WORKFLOW_URL ?? "http://localhost:4011", "/api/workflow"),
     },
   },
 });

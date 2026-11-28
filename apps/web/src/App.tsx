@@ -1,46 +1,37 @@
-import { Navigate, Route, Routes } from "react-router-dom";
-import type { ReactNode } from "react";
-import { useAuth } from "./auth";
-import { ErrorBox, Loading } from "./components/Notice";
-import { Layout } from "./components/Layout";
-import { Login } from "./pages/Login";
-import { Partner } from "./pages/Partner";
-import { RoleHome } from "./pages/RoleHome";
-import { Verify } from "./pages/Verify";
-import { roleConfig, type Role } from "./roles";
+import { Link, Navigate, Route, Routes } from "react-router-dom";
+import { RequireRole, useAuth } from "./lib/auth";
+import Candidate from "./pages/Candidate";
+import Login from "./pages/Login";
+import Partner from "./pages/Partner";
+import PublicVerify from "./pages/PublicVerify";
+import State from "./pages/State";
+import Workflow from "./pages/Workflow";
+import WorkflowLogin from "./pages/WorkflowLogin";
 
-// Screen-level guard. The backend enforces the same rule, this only gives a friendly message.
-function RoleRoute({ role }: { role: Role }) {
-  const { user, loading } = useAuth();
-  if (loading) return <Loading />;
-  if (!user) return <Navigate to="/login" replace />;
-  if (user.role !== role) return <ErrorBox>You do not have permission to open this page.</ErrorBox>;
-  return <RoleHome role={role} />;
-}
-
-function Home() {
-  const { user, loading } = useAuth();
-  if (loading) return <Loading />;
-  return <Navigate to={user ? roleConfig[user.role].path : "/login"} replace />;
-}
-
-function Page({ children }: { children: ReactNode }) {
-  return <Layout>{children}</Layout>;
-}
-
-export function App() {
+export default function App() {
+  const { me, logout } = useAuth();
   return (
-    <Page>
+    <div className="mx-auto max-w-5xl space-y-4 p-4">
+      <nav className="flex flex-wrap items-center gap-4 border-b pb-2 text-sm">
+        <b>SkillPass</b>
+        <Link to="/verify">Verify</Link>
+        <Link to="/partner">Partner demo</Link>
+        <Link to="/workflow">Workflow</Link>
+        {me?.user.role === "CANDIDATE" && <Link to="/candidate">My certificates</Link>}
+        {me?.user.role === "STATE" && <Link to="/state">State office</Link>}
+        <span className="ml-auto">{me ? <>{me.user.role.toLowerCase()} · <button className="underline" onClick={logout}>Sign out</button></> : <Link to="/login">Sign in</Link>}</span>
+      </nav>
       <Routes>
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<Navigate to="/verify" replace />} />
         <Route path="/login" element={<Login />} />
-        {(Object.keys(roleConfig) as Role[]).map((role) => (
-          <Route key={role} path={roleConfig[role].path} element={<RoleRoute role={role} />} />
-        ))}
-        <Route path="/verify" element={<Verify />} />
+        <Route path="/verify/:code?" element={<PublicVerify />} />
         <Route path="/partner" element={<Partner />} />
-        <Route path="*" element={<ErrorBox>Page not found.</ErrorBox>} />
+        <Route path="/workflow/login" element={<WorkflowLogin />} />
+        <Route path="/workflow" element={<Workflow />} />
+        <Route path="/candidate" element={<RequireRole role="CANDIDATE"><Candidate /></RequireRole>} />
+        <Route path="/state" element={<RequireRole role="STATE"><State /></RequireRole>} />
+        <Route path="*" element={<p>Page not found.</p>} />
       </Routes>
-    </Page>
+    </div>
   );
 }

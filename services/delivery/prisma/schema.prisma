@@ -1,0 +1,84 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+
+model ProcessedEvent {
+  eventId     String   @id
+  processedAt DateTime @default(now())
+
+  @@map("processed_events")
+}
+
+// One notification per certificate (unique certificateId = idempotency).
+model Notification {
+  id                String    @id @default(uuid())
+  certificateId     String    @unique
+  certificateNumber String
+  recipientPhone    String
+  message           String
+  channel           String    @default("WHATSAPP")
+  status            String    @default("PENDING") // PENDING, AWAITING_REPORT, DELIVERED, FAILED
+  waAttempts        Int       @default(0)
+  smsAttempts       Int       @default(0)
+  nextAttemptAt     DateTime  @default(now())
+  lockedUntil       DateTime?
+  lastOutcome       String?
+  lastError         String?
+  reportDueAt       DateTime?
+  deliveredVia      String?
+  deliveredAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  attempts          NotificationAttempt[]
+
+  @@index([status, nextAttemptAt])
+  @@map("notifications")
+}
+
+model NotificationAttempt {
+  id             String       @id @default(uuid())
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id])
+  channel        String
+  outcome        String
+  detail         String?
+  at             DateTime     @default(now())
+
+  @@index([notificationId])
+  @@map("notification_attempts")
+}
+
+model PartnerSubscription {
+  partnerId String   @id
+  url       String
+  secret    String
+  updatedAt DateTime @updatedAt
+
+  @@map("partner_subscriptions")
+}
+
+model WebhookJob {
+  id            String    @id @default(uuid())
+  eventId       String
+  partnerId     String
+  eventType     String
+  body          String
+  status        String    @default("PENDING") // PENDING, DELIVERED, DEAD
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  lockedUntil   DateTime?
+  lastError     String?
+  deliveredAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@unique([eventId, partnerId])
+  @@index([status, nextAttemptAt])
+  @@map("webhook_jobs")
+}
