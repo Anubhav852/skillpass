@@ -18,7 +18,7 @@ export const batchesRouter = Router();
 // Memory storage is fine for a 5 MB limit. The size limit is enforced while the file streams in.
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: settings.uploadMaxBytes, files: 1 } });
 
-function receiveFile(req: Request, res: Response, next: NextFunction) {
+export function receiveFile(req: Request, res: Response, next: NextFunction) {
   upload.single("file")(req, res, (err: unknown) => {
     if (err instanceof multer.MulterError) {
       const tooBig = err.code === "LIMIT_FILE_SIZE";

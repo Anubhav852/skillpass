@@ -22,7 +22,7 @@ export const reviewRouter = Router();
 const idParam = z.string().uuid();
 
 // Asks the state machine for the next state; an illegal move becomes a 409.
-function step(status: BatchStatus, action: BatchAction, ctx = { isLarge: false }): BatchStatus {
+export function step(status: BatchStatus, action: BatchAction, ctx = { isLarge: false }): BatchStatus {
   try {
     return nextStatus(status, action, ctx);
   } catch (err) {

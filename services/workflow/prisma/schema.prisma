@@ -95,6 +95,7 @@ model Batch {
   submissionCount Int               @default(0)
   decisions       ApprovalDecision[]
   assignments     ApprovalAssignment[]
+  stageDecisions  StageDecision[]
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
   candidates      BatchCandidate[]
@@ -115,6 +116,7 @@ model BatchCandidate {
   marks          Float
   practicalMarks Float?
   result         QualificationResult?
+  override       CandidateOverride?
 
   @@unique([batchId, phone])
   @@map("batch_candidates")
@@ -207,4 +209,36 @@ model OutboxEvent {
 
   @@index([publishedAt])
   @@map("outbox_events")
+}
+
+// Quality and state office decisions. Immutable (database trigger).
+// One decision per stage per submission round.
+model StageDecision {
+  id        String   @id @default(uuid())
+  batchId   String
+  batch     Batch    @relation(fields: [batchId], references: [id])
+  stage     String
+  round     Int
+  actorId   String
+  decision  String
+  reason    String?
+  createdAt DateTime @default(now())
+
+  @@unique([batchId, stage, round])
+  @@map("stage_decisions")
+}
+
+// State office permission to issue a certificate to a non-qualifying candidate.
+// The permanent record is the append-only audit event; this row drives issuance.
+model CandidateOverride {
+  id          String         @id @default(uuid())
+  batchId     String
+  candidateId String         @unique
+  candidate   BatchCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  actorId     String
+  reason      String
+  createdAt   DateTime       @default(now())
+
+  @@index([batchId])
+  @@map("candidate_overrides")
 }
