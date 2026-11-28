@@ -21,8 +21,14 @@ interface Choice { value: string; label: string; needsReason: boolean; danger?: 
 
 const useRefresh = () => { const qc = useQueryClient(); return () => void qc.invalidateQueries(); };
 
+// Centre and state office see everyone.
 const Summary = ({ b }: { b: { candidateCount: number; qualifyingCount: number } }) => (
   <span>{b.candidateCount} candidates · <b>{b.qualifyingCount} qualify</b> · {b.candidateCount - b.qualifyingCount} do not</span>
+);
+
+// Officers only see the people who passed the centre's check.
+const PassedSummary = ({ b }: { b: { qualifyingCount: number } }) => (
+  <span><b>{b.qualifyingCount} candidates</b> passed by the centre</span>
 );
 
 function Candidates({ list, children }: { list: Cand[]; children?: (c: Cand) => ReactNode }) {
@@ -101,20 +107,24 @@ function BatchDetail({ item, detailBase, decisionBase, choices, activeStatus, wi
   const q = useQuery({ queryKey: ["wf-detail", detailBase, item.id], queryFn: () => api<{ batch: Detail }>("workflow", `${detailBase}/${item.id}`) });
   return (
     <Async q={q}>
-      {({ batch }) => (
-        <div className="space-y-2">
-          <Candidates list={batch.candidates}>
-            {withOverrides && batch.status === "STATE_REVIEW"
-              ? (c) => (!c.qualifies && !c.overridden && c.id ? <OverrideRow batchId={batch.id} candidateId={c.id} /> : null)
-              : undefined}
-          </Candidates>
-          {batch.history && batch.history.length > 0 && (
-            <p className="text-xs text-slate-600">History: {batch.history.map((h) => `${h.stage} ${h.decision}`).join(" → ")}</p>
-          )}
-          {batch.progress?.iDecided && <p className="rounded bg-slate-100 p-2 text-sm">You have already decided on this batch. Waiting for the other officer.</p>}
-          {batch.status === activeStatus && !batch.progress?.iDecided && <DecisionPanel id={batch.id} base={decisionBase} choices={choices} onDone={onDone} />}
-        </div>
-      )}
+      {({ batch }) => {
+        // State office sees everyone (it handles overrides). Officers and quality see only passed candidates.
+        const shown = withOverrides ? batch.candidates : batch.candidates.filter((c) => c.qualifies || c.overridden);
+        return (
+          <div className="space-y-2">
+            <Candidates list={shown}>
+              {withOverrides && batch.status === "STATE_REVIEW"
+                ? (c) => (!c.qualifies && !c.overridden && c.id ? <OverrideRow batchId={batch.id} candidateId={c.id} /> : null)
+                : undefined}
+            </Candidates>
+            {batch.history && batch.history.length > 0 && (
+              <p className="text-xs text-slate-600">History: {batch.history.map((h) => `${h.stage} ${h.decision}`).join(" → ")}</p>
+            )}
+            {batch.progress?.iDecided && <p className="rounded bg-slate-100 p-2 text-sm">You have already decided on this batch. Waiting for the other officer.</p>}
+            {batch.status === activeStatus && !batch.progress?.iDecided && <DecisionPanel id={batch.id} base={decisionBase} choices={choices} onDone={onDone} />}
+          </div>
+        );
+      }}
     </Async>
   );
 }
@@ -136,7 +146,7 @@ function ReviewScreen(p: { queuePath: string; detailBase: string; decisionBase: 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-medium">{b.course.name} · centre {b.centreCode}</p>
-                  <p className="text-slate-700"><Summary b={b} /></p>
+                  <p className="text-slate-700">{p.withOverrides ? <Summary b={b} /> : <PassedSummary b={b} />}</p>
                   {b.progress && <p className="text-xs text-slate-600">Officer decisions so far: approve {b.progress.approve}, return {b.progress.return}, reject {b.progress.reject}</p>}
                 </div>
                 <Badge status={b.status} />
@@ -190,6 +200,7 @@ function Centre() {
   const [courseId, setCourseId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  // Hide leftover automated-test courses (code starts with RMX).
   const list = (courses.data?.items ?? courses.data?.courses ?? []).filter((c) => !/^RMX/.test(c.code ?? ""));
   const chosen = courseId || list[0]?.id || "";
   const upload = useMutation({
