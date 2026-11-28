@@ -1,0 +1,34 @@
+// Workflow service database. Only this service reads or writes these tables.
+generator client {
+  provider = "prisma-client-js"
+  // Each service generates its own client so they never collide in the shared node_modules.
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CENTRE
+  DISTRICT_OFFICER
+  QUALITY
+  STATE
+  CANDIDATE
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  name         String
+  role         Role
+  passwordHash String
+  districtCode String?  // scope for district officers (and the district a centre belongs to)
+  centreCode   String?  // scope for centre users
+  phone        String?  // fictional demo number, used later for delivery
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@map("users")
+}

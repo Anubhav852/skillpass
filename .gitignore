@@ -13,3 +13,5 @@ Thumbs.db
 docker-data/
 playwright-report/
 test-results/
+**/src/generated/
+*.tsbuildinfo

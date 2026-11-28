@@ -7,6 +7,13 @@
     "apps/*",
     "services/*"
   ],
+  "scripts": {
+    "db:up": "docker compose up -d postgres",
+    "db:down": "docker compose down",
+    "dev:workflow": "npm run dev -w @skillpass/workflow",
+    "dev:web": "npm run dev -w @skillpass/web",
+    "test:workflow": "npm run test -w @skillpass/workflow"
+  },
   "engines": {
     "node": ">=22"
   }

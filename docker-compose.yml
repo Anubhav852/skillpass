@@ -1,0 +1,22 @@
+# Local development stack. Part 2 starts only PostgreSQL.
+# More services (Redpanda, Redis, MinIO, APIs, workers, web) are added in later parts.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: skillpass-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_local_admin_pw   # local-only default, not a real secret
+    ports:
+      - "5440:5432"   # host port 5440 avoids clashing with any Postgres you already run
+    volumes:
+      - skillpass_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  skillpass_pgdata:

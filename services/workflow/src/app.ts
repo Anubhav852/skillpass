@@ -1,0 +1,33 @@
+import cors from "cors";
+import express from "express";
+import { prisma } from "./db";
+import { errorHandler, notFound, requestId } from "./errors";
+import { authRouter } from "./routes/auth";
+import { rolesRouter } from "./routes/roles";
+
+export function createApp() {
+  const app = express();
+  app.use(requestId);
+  app.use(cors());
+  app.use(express.json({ limit: "100kb" }));
+
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok", service: "workflow" });
+  });
+
+  // Readiness: can we reach our own database?
+  app.get("/ready", async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ status: "ready", service: "workflow" });
+    } catch {
+      res.status(503).json({ status: "not_ready", service: "workflow" });
+    }
+  });
+
+  app.use(authRouter);
+  app.use(rolesRouter);
+  app.use(notFound);
+  app.use(errorHandler);
+  return app;
+}
