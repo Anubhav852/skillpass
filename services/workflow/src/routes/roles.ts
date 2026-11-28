@@ -7,7 +7,6 @@ import { requireAuth, requireRole } from "../auth";
 export const rolesRouter = Router();
 
 const stubs: { path: string; role: Role }[] = [
-  { path: "/centre/batches", role: "CENTRE" },
   { path: "/district/queue", role: "DISTRICT_OFFICER" },
   { path: "/quality/queue", role: "QUALITY" },
   { path: "/state/overview", role: "STATE" },

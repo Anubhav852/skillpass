@@ -1,15 +1,23 @@
 import type { NextFunction, Request, Response } from "express";
 import { randomUUID } from "node:crypto";
 
-// Every error response has the same shape: { error: { code, message, requestId } }.
+// Every error response has the same shape: { error: { code, message, requestId, details? } }.
 export class HttpError extends Error {
   constructor(
     public status: number,
     public code: string,
     message: string,
+    public details?: unknown,
   ) {
     super(message);
   }
+}
+
+// Express 4 does not catch errors from async handlers, so this forwards them to errorHandler.
+export function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    fn(req, res, next).catch(next);
+  };
 }
 
 export function requestId(req: Request, res: Response, next: NextFunction) {
@@ -29,7 +37,14 @@ export function notFound(_req: Request, res: Response) {
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
   const requestId = res.locals.requestId;
   if (err instanceof HttpError) {
-    res.status(err.status).json({ error: { code: err.code, message: err.message, requestId } });
+    res.status(err.status).json({
+      error: {
+        code: err.code,
+        message: err.message,
+        requestId,
+        ...(err.details !== undefined ? { details: err.details } : {}),
+      },
+    });
     return;
   }
   console.error(JSON.stringify({ level: "error", requestId, message: String(err) }));

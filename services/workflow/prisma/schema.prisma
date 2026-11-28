@@ -32,3 +32,122 @@ model User {
 
   @@map("users")
 }
+
+enum BatchStatus {
+  DRAFT
+  SUBMITTED
+  DISTRICT_REVIEW
+  QUALITY_REVIEW
+  STATE_REVIEW
+  RETURNED
+  REJECTED
+  APPROVED
+  ISSUING
+  ISSUED
+}
+
+model Course {
+  id           String              @id @default(uuid())
+  code         String              @unique
+  name         String
+  active       Boolean             @default(true)
+  createdAt    DateTime            @default(now())
+  ruleVersions CourseRuleVersion[]
+  batches      Batch[]
+
+  @@map("courses")
+}
+
+// Immutable once created (a database trigger blocks UPDATE and DELETE).
+// A rule change always creates a new version.
+model CourseRuleVersion {
+  id                String                @id @default(uuid())
+  courseId          String
+  course            Course                @relation(fields: [courseId], references: [id])
+  version           Int
+  minAttendance     Float
+  minMarks          Float
+  practicalMinMarks Float?
+  criteriaHash      String
+  createdById       String
+  createdAt         DateTime              @default(now())
+  batches           Batch[]
+  results           QualificationResult[]
+
+  @@unique([courseId, version])
+  @@map("course_rule_versions")
+}
+
+model Batch {
+  id              String            @id @default(uuid())
+  courseId        String
+  course          Course            @relation(fields: [courseId], references: [id])
+  ruleVersionId   String
+  ruleVersion     CourseRuleVersion @relation(fields: [ruleVersionId], references: [id])
+  centreCode      String
+  districtCode    String
+  createdById     String
+  status          BatchStatus       @default(DRAFT)
+  candidateCount  Int
+  qualifyingCount Int
+  sourceFilename  String
+  version         Int               @default(1) // optimistic-lock counter, used by approvals in 3C
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  candidates      BatchCandidate[]
+
+  @@index([centreCode])
+  @@index([districtCode, status])
+  @@map("batches")
+}
+
+model BatchCandidate {
+  id             String               @id
+  batchId        String
+  batch          Batch                @relation(fields: [batchId], references: [id])
+  rowNumber      Int
+  name           String
+  phone          String
+  attendance     Float
+  marks          Float
+  practicalMarks Float?
+  result         QualificationResult?
+
+  @@unique([batchId, phone])
+  @@map("batch_candidates")
+}
+
+model QualificationResult {
+  id            String            @id @default(uuid())
+  candidateId   String            @unique
+  candidate     BatchCandidate    @relation(fields: [candidateId], references: [id])
+  ruleVersionId String
+  ruleVersion   CourseRuleVersion @relation(fields: [ruleVersionId], references: [id])
+  criteriaHash  String
+  qualifies     Boolean
+  checks        Json
+  reasons       String[]
+  createdAt     DateTime          @default(now())
+
+  @@map("qualification_results")
+}
+
+// Append-only (a database trigger blocks UPDATE and DELETE).
+model AuditEvent {
+  id            String   @id @default(uuid())
+  occurredAt    DateTime @default(now())
+  actorId       String?
+  actorRole     String
+  action        String
+  targetType    String
+  targetId      String
+  reason        String?
+  oldState      String?
+  newState      String?
+  ruleVersionId String?
+  correlationId String
+  data          Json?
+
+  @@index([targetType, targetId])
+  @@map("audit_events")
+}
