@@ -49,17 +49,3 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER batches_stage_entered
   BEFORE UPDATE ON batches
   FOR EACH ROW EXECUTE FUNCTION touch_stage_entered();
-
--- The time a batch entered its current stage is set by the database whenever the status changes.
-CREATE FUNCTION touch_stage_entered() RETURNS trigger AS $$
-BEGIN
-  IF NEW.status IS DISTINCT FROM OLD.status THEN
-    NEW."stageEnteredAt" = now();
-  END IF;
-  RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER batches_stage_entered
-  BEFORE UPDATE ON batches
-  FOR EACH ROW EXECUTE FUNCTION touch_stage_entered();

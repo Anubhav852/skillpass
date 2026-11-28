@@ -1,5 +1,4 @@
-# Local development stack. Part 2 starts only PostgreSQL.
-# More services (Redpanda, Redis, MinIO, APIs, workers, web) are added in later parts.
+# Local development stack. Services are added part by part; the full app joins in a later part.
 services:
   postgres:
     image: postgres:16-alpine
@@ -8,7 +7,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres_local_admin_pw   # local-only default, not a real secret
     ports:
-      - "5440:5432"   # host port 5440 avoids clashing with any Postgres you already run
+      - "5440:5432"
     volumes:
       - skillpass_pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
@@ -18,5 +17,56 @@ services:
       timeout: 3s
       retries: 10
 
+  # Kafka-compatible broker. Dev mode: single node, no auth, local only.
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
+    container_name: skillpass-redpanda
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=512M
+      - --overprovisioned
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+    volumes:
+      - skillpass_redpanda:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Cache and partner rate-limit counters only. Never the only copy of anything.
+  redis:
+    image: redis:7-alpine
+    container_name: skillpass-redis
+    ports:
+      - "6390:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # S3-compatible private storage for certificate PDFs (no cloud account involved).
+  minio:
+    image: minio/minio:latest
+    container_name: skillpass-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio_local            # local-only defaults, not real secrets
+      MINIO_ROOT_PASSWORD: minio_local_pw
+    ports:
+      - "9100:9000"
+      - "9101:9001"
+    volumes:
+      - skillpass_minio:/data
+
 volumes:
   skillpass_pgdata:
+  skillpass_redpanda:
+  skillpass_minio:

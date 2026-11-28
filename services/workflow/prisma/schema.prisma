@@ -29,7 +29,6 @@ model User {
   phone        String?  // fictional demo number, used later for delivery
   active       Boolean  @default(true)
   onLeave      Boolean  @default(false)
-  onLeave      Boolean  @default(false)
   createdAt    DateTime @default(now())
 
   @@map("users")
@@ -95,7 +94,6 @@ model Batch {
   sourceFilename  String
   version         Int               @default(1) // optimistic-lock counter, used by approvals in 3C
   submissionCount Int               @default(0)
-  stageEnteredAt  DateTime          @default(now())
   stageEnteredAt  DateTime          @default(now())
   decisions       ApprovalDecision[]
   assignments     ApprovalAssignment[]
@@ -201,6 +199,7 @@ model ApprovalDecision {
 // Written in the same transaction as the business change. A relay publishes it later.
 model OutboxEvent {
   id               String    @id
+  seq              Int       @unique @default(autoincrement())
   eventType        String
   schemaVersion    Int
   aggregateType    String
@@ -275,30 +274,4 @@ model Escalation {
   @@map("escalations")
 }
 
-// Every handover, by an officer, by the system (leave cover) or by the state office.
-model HandoverRecord {
-  id            String   @id @default(uuid())
-  batchId       String
-  round         Int
-  fromOfficerId String
-  toOfficerId   String
-  reason        String
-  initiatedBy   String
-  createdAt     DateTime @default(now())
 
-  @@index([batchId])
-  @@map("handover_records")
-}
-
-// One row per (batch, stage, kind): the unique key makes repeated sweeps harmless.
-model Escalation {
-  id        String   @id @default(uuid())
-  batchId   String
-  stageKey  String
-  kind      String
-  detail    Json?
-  createdAt DateTime @default(now())
-
-  @@unique([batchId, stageKey, kind])
-  @@map("escalations")
-}
