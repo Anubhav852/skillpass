@@ -6,8 +6,10 @@ import { PrismaClient } from "../src/generated/client";
 const prisma = new PrismaClient();
 
 const courses = [
-  { code: "WEB-101", name: "Web Development Fundamentals", rule: { minAttendance: 75, minMarks: 40, practicalMinMarks: null } },
   { code: "ELE-201", name: "Electrician Practical", rule: { minAttendance: 75, minMarks: 40, practicalMinMarks: 50 } },
+  { code: "PLB-101", name: "Plumbing Basics", rule: { minAttendance: 75, minMarks: 40, practicalMinMarks: null } },
+  { code: "WLD-102", name: "Welding Fundamentals", rule: { minAttendance: 80, minMarks: 45, practicalMinMarks: 50 } },
+  { code: "CAR-103", name: "Carpentry Basics", rule: { minAttendance: 75, minMarks: 40, practicalMinMarks: null } },
 ];
 
 async function main() {

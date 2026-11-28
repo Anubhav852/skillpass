@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { Navigate } from "react-router-dom";
 import { api, wfSession } from "../lib/api";
+import { DISTRICTS, downloadDemoCsv, nextStep } from "../lib/demo";
 import { Async, Badge, btn, btn2, card, ErrorBox, input, Success } from "../lib/ui";
 
 interface Progress { approve: number; reject: number; return: number; iDecided: boolean; needsResolution: boolean }
@@ -9,18 +10,22 @@ interface Item {
   id: string; status: string; course: { code: string; name: string }; centreCode: string;
   candidateCount: number; qualifyingCount: number; sourceFilename?: string; progress?: Progress;
 }
-interface Cand { id?: string; row: number; name: string; qualifies: boolean; reasons: string[]; overridden?: boolean; overrideReason?: string | null; attendance?: number; marks?: number }
+interface Cand { id?: string; row: number; name: string; qualifies: boolean; reasons: string[]; overridden?: boolean; overrideReason?: string | null }
 interface Detail {
   id: string; status: string; candidates: Cand[]; progress?: Progress;
   history?: { stage: string; round: number; decision: string; reason: string | null }[];
-  decisions?: { decision: string; reason: string | null; mine: boolean }[];
 }
 interface Course { id: string; code?: string; name?: string }
+interface Outcome { batchStatus: string; advanced?: boolean; needsResolution?: boolean }
+interface Choice { value: string; label: string; needsReason: boolean; danger?: boolean }
 
 const useRefresh = () => { const qc = useQueryClient(); return () => void qc.invalidateQueries(); };
 
-// ---------- shared: candidate table ----------
-function Candidates({ list, children }: { list: Cand[]; children?: (c: Cand) => React.ReactNode }) {
+const Summary = ({ b }: { b: { candidateCount: number; qualifyingCount: number } }) => (
+  <span>{b.candidateCount} candidates · <b>{b.qualifyingCount} qualify</b> · {b.candidateCount - b.qualifyingCount} do not</span>
+);
+
+function Candidates({ list, children }: { list: Cand[]; children?: (c: Cand) => ReactNode }) {
   return (
     <div className="overflow-x-auto text-sm">
       <table className="w-full text-left">
@@ -40,16 +45,20 @@ function Candidates({ list, children }: { list: Cand[]; children?: (c: Cand) => 
   );
 }
 
-// ---------- shared: decision panel ----------
-interface Choice { value: string; label: string; needsReason: boolean; danger?: boolean }
+function outcomeText(r: Outcome, district: string | null): string {
+  if (r.needsResolution) return "The two officers disagree, so this batch now needs resolution.";
+  if (r.advanced === false) return `Your decision is recorded. The second officer of ${DISTRICTS[district ?? ""] ?? "your district"} still has to decide: sign out and sign in as the other officer.`;
+  return nextStep(r.batchStatus, district);
+}
 
-function DecisionPanel({ id, base, choices }: { id: string; base: string; choices: Choice[] }) {
+function DecisionPanel({ id, base, choices, onDone }: { id: string; base: string; choices: Choice[]; onDone: (msg: string) => void }) {
   const refresh = useRefresh();
+  const district = wfSession.get()?.user.districtCode ?? null;
   const [reason, setReason] = useState("");
   const [localError, setLocalError] = useState("");
   const m = useMutation({
-    mutationFn: (decision: string) => api<{ batchStatus: string; advanced?: boolean; needsResolution?: boolean }>("workflow", `${base}/${id}/decision`, { method: "POST", body: { decision, reason: reason || undefined } }),
-    onSuccess: () => { setReason(""); refresh(); },
+    mutationFn: (decision: string) => api<Outcome>("workflow", `${base}/${id}/decision`, { method: "POST", body: { decision, reason: reason || undefined } }),
+    onSuccess: (r) => { setReason(""); onDone(outcomeText(r, district)); refresh(); },
   });
   function go(c: Choice) {
     if (c.needsReason && reason.trim().length < 5) return setLocalError("Give a reason of at least 5 characters.");
@@ -58,10 +67,9 @@ function DecisionPanel({ id, base, choices }: { id: string; base: string; choice
   }
   return (
     <div className="space-y-2 border-t pt-2">
-      <input aria-label="Reason" className={input} placeholder="Reason (required for return / reject)" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <input aria-label="Reason" className={input} placeholder="Reason (needed to return or reject)" value={reason} onChange={(e) => setReason(e.target.value)} />
       {localError && <p role="alert" className="text-xs text-red-700">{localError}</p>}
       {m.isError && <ErrorBox error={m.error} />}
-      {m.isSuccess && <Success>Saved. Batch is now {m.data.batchStatus}{m.data.needsResolution ? " (officers disagree: needs resolution)" : ""}.</Success>}
       <div className="flex flex-wrap gap-2">
         {choices.map((c) => (
           <button key={c.value} disabled={m.isPending} onClick={() => go(c)} className={c.danger ? "rounded bg-red-700 px-3 py-1.5 text-sm text-white disabled:opacity-50" : btn}>{c.label}</button>
@@ -71,7 +79,6 @@ function DecisionPanel({ id, base, choices }: { id: string; base: string; choice
   );
 }
 
-// ---------- shared: one review screen for district, quality and state ----------
 function OverrideRow({ batchId, candidateId }: { batchId: string; candidateId: string }) {
   const refresh = useRefresh();
   const [reason, setReason] = useState("");
@@ -88,15 +95,14 @@ function OverrideRow({ batchId, candidateId }: { batchId: string; candidateId: s
   );
 }
 
-function BatchDetail({ item, detailBase, decisionBase, choices, activeStatus, withOverrides }: {
-  item: Item; detailBase: string; decisionBase: string; choices: Choice[]; activeStatus: string; withOverrides?: boolean;
+function BatchDetail({ item, detailBase, decisionBase, choices, activeStatus, withOverrides, onDone }: {
+  item: Item; detailBase: string; decisionBase: string; choices: Choice[]; activeStatus: string; withOverrides?: boolean; onDone: (m: string) => void;
 }) {
   const q = useQuery({ queryKey: ["wf-detail", detailBase, item.id], queryFn: () => api<{ batch: Detail }>("workflow", `${detailBase}/${item.id}`) });
   return (
     <Async q={q}>
       {({ batch }) => (
         <div className="space-y-2">
-          {batch.progress && <p className="text-sm">Officer decisions this round: approve {batch.progress.approve}, return {batch.progress.return}, reject {batch.progress.reject}{batch.progress.needsResolution ? " — the officers disagree" : ""}</p>}
           <Candidates list={batch.candidates}>
             {withOverrides && batch.status === "STATE_REVIEW"
               ? (c) => (!c.qualifies && !c.overridden && c.id ? <OverrideRow batchId={batch.id} candidateId={c.id} /> : null)
@@ -105,33 +111,47 @@ function BatchDetail({ item, detailBase, decisionBase, choices, activeStatus, wi
           {batch.history && batch.history.length > 0 && (
             <p className="text-xs text-slate-600">History: {batch.history.map((h) => `${h.stage} ${h.decision}`).join(" → ")}</p>
           )}
-          {batch.status === activeStatus && !batch.progress?.iDecided && <DecisionPanel id={batch.id} base={decisionBase} choices={choices} />}
-          {batch.progress?.iDecided && <p className="text-sm text-slate-600">You have already decided on this batch.</p>}
+          {batch.progress?.iDecided && <p className="rounded bg-slate-100 p-2 text-sm">You have already decided on this batch. Waiting for the other officer.</p>}
+          {batch.status === activeStatus && !batch.progress?.iDecided && <DecisionPanel id={batch.id} base={decisionBase} choices={choices} onDone={onDone} />}
         </div>
       )}
     </Async>
   );
 }
 
+// One inbox screen for district officers, the quality reviewer and the state office.
 function ReviewScreen(p: { queuePath: string; detailBase: string; decisionBase: string; choices: Choice[]; activeStatus: string; withOverrides?: boolean; empty: string }) {
-  const [open, setOpen] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ["wf-queue", p.queuePath], queryFn: () => api<{ items: Item[] }>("workflow", p.queuePath) });
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
+  const [notice, setNotice] = useState("");
+  const q = useQuery({ queryKey: ["wf-queue", p.queuePath], refetchInterval: 4000, queryFn: () => api<{ items: Item[] }>("workflow", p.queuePath) });
   return (
-    <Async q={q} isEmpty={(d) => d.items.length === 0} empty={p.empty}>
-      {(d) => d.items.map((b) => (
-        <div key={b.id} className={`${card} space-y-2 text-sm`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{b.course.name} · centre {b.centreCode} · {b.qualifyingCount}/{b.candidateCount} qualify</span>
-            <Badge status={b.status} />
-            <button className={btn2} onClick={() => setOpen(open === b.id ? null : b.id)}>{open === b.id ? "Hide" : "Review"}</button>
-          </div>
-          {open === b.id && <BatchDetail item={b} detailBase={p.detailBase} decisionBase={p.decisionBase} choices={p.choices} activeStatus={p.activeStatus} withOverrides={p.withOverrides} />}
-        </div>
-      ))}
-    </Async>
+    <div className="space-y-3">
+      {notice && <Success>{notice}</Success>}
+      <p className="text-xs text-slate-600">Your inbox. New work appears here by itself when the previous person is done.</p>
+      <Async q={q} isEmpty={(d) => d.items.length === 0} empty={p.empty}>
+        {(d) => d.items.map((b, i) => {
+          const isOpen = open === undefined ? i === 0 : open === b.id;
+          return (
+            <div key={b.id} className={`${card} space-y-2 text-sm`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-medium">{b.course.name} · centre {b.centreCode}</p>
+                  <p className="text-slate-700"><Summary b={b} /></p>
+                  {b.progress && <p className="text-xs text-slate-600">Officer decisions so far: approve {b.progress.approve}, return {b.progress.return}, reject {b.progress.reject}</p>}
+                </div>
+                <Badge status={b.status} />
+                <button className={btn2} onClick={() => setOpen(isOpen ? null : b.id)}>{isOpen ? "Hide candidates" : "Show candidates"}</button>
+              </div>
+              {isOpen && <BatchDetail item={b} detailBase={p.detailBase} decisionBase={p.decisionBase} choices={p.choices} activeStatus={p.activeStatus} withOverrides={p.withOverrides} onDone={setNotice} />}
+            </div>
+          );
+        })}
+      </Async>
+    </div>
   );
 }
 
+const EMPTY = "Nothing waiting for you. Work arrives here when the previous step is finished.";
 const DISTRICT: Choice[] = [
   { value: "APPROVE", label: "Approve", needsReason: false },
   { value: "RETURN", label: "Return to centre", needsReason: true },
@@ -147,7 +167,7 @@ const STATE: Choice[] = [
   { value: "REJECT", label: "Reject", needsReason: true, danger: true },
 ];
 
-function State() {
+export function StateApprovals() {
   const [status, setStatus] = useState("STATE_REVIEW");
   return (
     <div className="space-y-3">
@@ -157,24 +177,25 @@ function State() {
         </select>
       </label>
       <ReviewScreen key={status} queuePath={`/state/batches?status=${status}`} detailBase="/state/batches" decisionBase="/state/batches"
-        choices={STATE} activeStatus="STATE_REVIEW" withOverrides empty="No batches in this status." />
+        choices={STATE} activeStatus="STATE_REVIEW" withOverrides empty={status === "STATE_REVIEW" ? EMPTY : "No batches in this status."} />
     </div>
   );
 }
 
-// ---------- centre ----------
 function Centre() {
   const refresh = useRefresh();
-  const batches = useQuery({ queryKey: ["wf-batches"], queryFn: () => api<{ items: Item[] }>("workflow", "/centre/batches") });
+  const district = wfSession.get()?.user.districtCode ?? null;
+  const batches = useQuery({ queryKey: ["wf-batches"], refetchInterval: 4000, queryFn: () => api<{ items: Item[] }>("workflow", "/centre/batches") });
   const courses = useQuery({ queryKey: ["wf-courses"], retry: false, queryFn: () => api<{ items?: Course[]; courses?: Course[] }>("workflow", "/courses") });
   const [courseId, setCourseId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const list = courses.data?.items ?? courses.data?.courses ?? [];
+  const list = (courses.data?.items ?? courses.data?.courses ?? []).filter((c) => !/^RMX/.test(c.code ?? ""));
+  const chosen = courseId || list[0]?.id || "";
   const upload = useMutation({
     mutationFn: () => {
       const f = new FormData();
-      f.append("courseId", courseId);
+      f.append("courseId", chosen);
       f.append("file", file!);
       return api<{ summary: { total: number; qualifying: number } }>("workflow", "/centre/batches", { method: "POST", body: f });
     },
@@ -185,11 +206,12 @@ function Centre() {
   return (
     <div className="space-y-4">
       <div className={`${card} space-y-2`}>
-        <h2 className="font-semibold">Upload a batch (CSV or XLSX)</h2>
-        <p className="text-xs text-slate-600">Columns: name, phone, attendance_percent, marks, practical_marks</p>
+        <h2 className="font-semibold">Step 1: upload your batch</h2>
+        <p className="text-sm text-slate-700">
+          <button className="underline" onClick={downloadDemoCsv}>Download the demo CSV</button> (5 candidates, one will not qualify), choose it below, then upload.
+        </p>
         {list.length > 0 ? (
-          <select aria-label="Course" className={input} value={courseId} onChange={(e) => setCourseId(e.target.value)}>
-            <option value="">Choose a course…</option>
+          <select aria-label="Course" className={input} value={chosen} onChange={(e) => setCourseId(e.target.value)}>
             {list.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}
           </select>
         ) : (
@@ -197,16 +219,21 @@ function Centre() {
         )}
         <input aria-label="File" type="file" accept=".csv,.xlsx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
         {upload.isError && <ErrorBox error={upload.error} />}
-        {upload.isSuccess && <Success>Saved: {upload.data.summary.total} candidates, {upload.data.summary.qualifying} qualify.</Success>}
-        <button className={btn} disabled={!courseId || !file || upload.isPending} onClick={() => upload.mutate()}>{upload.isPending ? "Uploading…" : "Upload"}</button>
+        {upload.isSuccess && <Success>Saved: {upload.data.summary.total} candidates, {upload.data.summary.qualifying} qualify. Now press “Submit for review” on the batch below.</Success>}
+        <button className={btn} disabled={!chosen || !file || upload.isPending} onClick={() => upload.mutate()}>{upload.isPending ? "Uploading…" : "Upload"}</button>
       </div>
-      <h2 className="font-semibold">My batches</h2>
+      <h2 className="font-semibold">Step 2: your batches</h2>
       {submit.isError && <ErrorBox error={submit.error} />}
-      <Async q={batches} isEmpty={(d) => d.items.length === 0} empty="No batches yet.">
+      {submit.isSuccess && <Success>{nextStep("DISTRICT_REVIEW", district)}</Success>}
+      <Async q={batches} isEmpty={(d) => d.items.length === 0} empty="No batches yet. Upload one above.">
         {(d) => d.items.map((b) => (
           <div key={b.id} className={`${card} space-y-2 text-sm`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>{b.course.name} · {b.sourceFilename} · {b.qualifyingCount}/{b.candidateCount} qualify</span>
+              <div>
+                <p className="font-medium">{b.course.name} · {b.sourceFilename}</p>
+                <p><Summary b={b} /></p>
+                <p className="text-xs text-slate-600">{b.status === "DRAFT" ? "Not submitted yet (or returned to you)." : nextStep(b.status, district)}</p>
+              </div>
               <Badge status={b.status} />
               <span className="flex gap-2">
                 <button className={btn2} onClick={() => setOpen(open === b.id ? null : b.id)}>{open === b.id ? "Hide" : "Candidates"}</button>
@@ -221,27 +248,16 @@ function Centre() {
   );
 }
 
-// ---------- page ----------
-export default function Workflow() {
-  const nav = useNavigate();
+export function RoleScreen() {
   const me = wfSession.get();
-  if (!me) return <Navigate to="/workflow/login" replace />;
+  if (!me) return <Navigate to="/login" replace />;
   const role = me.user.role;
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold">{me.user.name} <span className="text-sm font-normal text-slate-600">({role})</span></h1>
-        <button className={btn2} onClick={() => { wfSession.clear(); nav("/workflow/login"); }}>Sign out</button>
-      </div>
+    <div className="space-y-3">
+      <h1 className="text-lg font-semibold">{me.user.name}</h1>
       {role === "CENTRE" && <Centre />}
-      {role === "DISTRICT_OFFICER" && (
-        <ReviewScreen queuePath="/district/queue" detailBase="/district/batches" decisionBase="/district/batches" choices={DISTRICT} activeStatus="DISTRICT_REVIEW" empty="No batches waiting for your review." />
-      )}
-      {role === "QUALITY" && (
-        <ReviewScreen queuePath="/quality/queue" detailBase="/quality/batches" decisionBase="/quality/batches" choices={QUALITY} activeStatus="QUALITY_REVIEW" empty="No batches in quality review." />
-      )}
-      {role === "STATE" && <State />}
-      {role === "CANDIDATE" && <p className={`${card} text-sm`}>Candidates use the certificate pages (Sign in at the top right).</p>}
+      {role === "DISTRICT_OFFICER" && <ReviewScreen queuePath="/district/queue" detailBase="/district/batches" decisionBase="/district/batches" choices={DISTRICT} activeStatus="DISTRICT_REVIEW" empty={EMPTY} />}
+      {role === "QUALITY" && <ReviewScreen queuePath="/quality/queue" detailBase="/quality/batches" decisionBase="/quality/batches" choices={QUALITY} activeStatus="QUALITY_REVIEW" empty={EMPTY} />}
     </div>
   );
 }

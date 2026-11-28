@@ -1,3 +1,4 @@
+import CertQr from "../lib/CertQr";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -62,7 +63,7 @@ export default function Candidate() {
         {(d) => d.items.map((c) => (
           <div key={c.id} className={card}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><p className="font-medium">{c.courseName}</p><p className="font-mono text-sm">{c.certificateNumber}</p></div>
+              <div><p className="font-medium">{c.courseName}</p><p className="font-mono text-sm">{c.certificateNumber}</p>{c.status === "VALID" && <CertQr number={c.certificateNumber} />}</div>
               <Badge status={c.status} />
               <button className={btn} disabled={c.status !== "VALID"} onClick={() => void download(c)}>Download PDF</button>
             </div>

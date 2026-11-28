@@ -191,6 +191,8 @@ services:
       CALLBACK_BASE_URL: http://delivery:4003
       CALLBACK_SECRET: dev-only-callback-secret
       PUBLIC_WEB_URL: http://localhost:5173
+      WEBHOOK_BACKOFF_BASE_MS: "5000"
+      WEBHOOK_BACKOFF_MAX_MS: "30000"
     ports:
       - "4003:4003"
     healthcheck:

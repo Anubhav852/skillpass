@@ -33,7 +33,7 @@ export function errorText(e: unknown): string {
   return "Something went wrong.";
 }
 
-const BASES = { cert: "/api/cert", delivery: "/api/delivery", workflow: "/api/workflow" } as const;
+const BASES = { cert: "/api/cert", delivery: "/api/delivery", workflow: "/api/workflow", sim: "/api/sim" } as const;
 
 export async function api<T = unknown>(
   service: keyof typeof BASES,
