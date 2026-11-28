@@ -1,0 +1,13 @@
+{
+  "name": "skillpass",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SkillPass certificate issuance and verification platform (assessment project)",
+  "workspaces": [
+    "apps/*",
+    "services/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
