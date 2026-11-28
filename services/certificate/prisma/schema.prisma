@@ -1,0 +1,117 @@
+// Certificate service database. Only this service reads or writes these tables.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CertificateStatus {
+  VALID
+  CANCELLED
+  REPLACED
+}
+
+// The durable, append-only record of everything that happened to certificates (database trigger).
+// The certificates table is derived from it and can be rebuilt from it.
+model LedgerEvent {
+  seq              Int      @id @default(autoincrement())
+  id               String   @unique @default(uuid())
+  dedupeKey        String   @unique
+  type             String
+  aggregateId      String
+  aggregateVersion Int
+  sourceEventId    String?
+  correlationId    String
+  data             Json
+  createdAt        DateTime @default(now())
+
+  @@unique([aggregateId, aggregateVersion])
+  @@map("certificate_events")
+}
+
+// Read model. Rebuilt from certificate_events by rebuildReadModel().
+model Certificate {
+  id                String            @id
+  certificateNumber String            @unique
+  verificationId    String            @unique
+  batchId           String
+  candidateId       String
+  generation        Int               @default(1)
+  candidateName     String
+  candidatePhone    String
+  courseCode        String
+  courseName        String
+  ruleVersion       Int
+  centreCode        String
+  districtCode      String
+  criteriaHash      String
+  qualifiedByRule   Boolean
+  overridden        Boolean
+  status            CertificateStatus @default(VALID)
+  issuedAt          DateTime
+  statusChangedAt   DateTime?
+  statusReason      String?
+  replacedById      String?
+  replacesId        String?
+  version           Int
+  lastLedgerSeq     Int
+
+  @@unique([batchId, candidateId, generation])
+  @@index([candidatePhone])
+  @@index([batchId])
+  @@map("certificates")
+}
+
+// Which certificates have a stored PDF. Kept apart from the read model (no foreign key)
+// so a rebuild of the read model never loses file records.
+model CertificateFile {
+  certificateId String   @id
+  objectKey     String
+  sizeBytes     Int
+  storedAt      DateTime @default(now())
+
+  @@map("certificate_files")
+}
+
+// Consumer idempotency: an event id is recorded once its work is complete.
+model ProcessedEvent {
+  eventId     String   @id
+  eventType   String
+  processedAt DateTime @default(now())
+
+  @@map("processed_events")
+}
+
+// Events this service could not understand. Kept for an operator, never silently dropped.
+model DeadLetter {
+  id        String   @id @default(uuid())
+  eventId   String
+  eventType String
+  reason    String
+  payload   Json
+  createdAt DateTime @default(now())
+
+  @@map("dead_letters")
+}
+
+// Transactional outbox, same shape as the workflow service's.
+model OutboxEvent {
+  id               String    @id @default(uuid())
+  seq              Int       @unique @default(autoincrement())
+  eventType        String
+  schemaVersion    Int       @default(1)
+  aggregateType    String
+  aggregateId      String
+  aggregateVersion Int
+  correlationId    String
+  data             Json
+  occurredAt       DateTime  @default(now())
+  publishedAt      DateTime?
+
+  @@index([publishedAt, seq])
+  @@map("outbox_events")
+}
