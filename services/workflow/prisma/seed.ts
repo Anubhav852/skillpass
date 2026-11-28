@@ -21,6 +21,7 @@ const users: SeedUser[] = [
   { email: "officer2.thr@example.test", name: "District Officer 2 (Thrissur)", role: "DISTRICT_OFFICER", districtCode: "THR" },
   { email: "officer3.thr@example.test", name: "District Officer 3 (Thrissur)", role: "DISTRICT_OFFICER", districtCode: "THR" },
   { email: "officer1.ekm@example.test", name: "District Officer 1 (Ernakulam)", role: "DISTRICT_OFFICER", districtCode: "EKM" },
+  { email: "officer2.ekm@example.test", name: "District Officer 2 (Ernakulam)", role: "DISTRICT_OFFICER", districtCode: "EKM" },
   { email: "quality1@example.test", name: "Quality Reviewer 1", role: "QUALITY" },
   { email: "state1@example.test", name: "State Office Admin 1", role: "STATE" },
   { email: "candidate1@example.test", name: "Demo Candidate 1", role: "CANDIDATE", phone: "+910000000001" },

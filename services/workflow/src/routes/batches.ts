@@ -31,7 +31,7 @@ function receiveFile(req: Request, res: Response, next: NextFunction) {
 }
 
 // Scope comes from the signed token, never from the request body.
-function centreScope(req: Request) {
+export function centreScope(req: Request) {
   const { centreCode, districtCode } = req.user!;
   if (!centreCode || !districtCode) {
     throw new HttpError(403, "FORBIDDEN", "Your account is not linked to a training centre");

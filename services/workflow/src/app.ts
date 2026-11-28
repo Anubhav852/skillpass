@@ -4,6 +4,7 @@ import { prisma } from "./db";
 import { errorHandler, notFound, requestId } from "./errors";
 import { authRouter } from "./routes/auth";
 import { rolesRouter } from "./routes/roles";
+import { reviewRouter } from "./routes/review";
 import { batchesRouter } from "./routes/batches";
 import { coursesRouter } from "./routes/courses";
 
@@ -30,6 +31,7 @@ export function createApp() {
   app.use(authRouter);
   app.use(coursesRouter);
   app.use(batchesRouter);
+  app.use(reviewRouter);
   app.use(rolesRouter);
   app.use(notFound);
   app.use(errorHandler);

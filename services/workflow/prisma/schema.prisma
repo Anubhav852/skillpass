@@ -92,6 +92,9 @@ model Batch {
   qualifyingCount Int
   sourceFilename  String
   version         Int               @default(1) // optimistic-lock counter, used by approvals in 3C
+  submissionCount Int               @default(0)
+  decisions       ApprovalDecision[]
+  assignments     ApprovalAssignment[]
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
   candidates      BatchCandidate[]
@@ -150,4 +153,58 @@ model AuditEvent {
 
   @@index([targetType, targetId])
   @@map("audit_events")
+}
+
+enum DistrictDecision {
+  APPROVE
+  REJECT
+  RETURN
+}
+
+// Who may decide a batch in the current submission round.
+// Handover (3D) deactivates one row and creates another.
+model ApprovalAssignment {
+  id        String   @id @default(uuid())
+  batchId   String
+  batch     Batch    @relation(fields: [batchId], references: [id])
+  officerId String
+  round     Int
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([batchId, officerId, round])
+  @@index([officerId, active])
+  @@map("approval_assignments")
+}
+
+// Immutable (database trigger). One officer can decide once per batch per round.
+model ApprovalDecision {
+  id        String           @id @default(uuid())
+  batchId   String
+  batch     Batch            @relation(fields: [batchId], references: [id])
+  officerId String
+  round     Int
+  decision  DistrictDecision
+  reason    String?
+  createdAt DateTime         @default(now())
+
+  @@unique([batchId, officerId, round])
+  @@map("approval_decisions")
+}
+
+// Written in the same transaction as the business change. A relay publishes it later.
+model OutboxEvent {
+  id               String    @id
+  eventType        String
+  schemaVersion    Int
+  aggregateType    String
+  aggregateId      String
+  aggregateVersion Int
+  correlationId    String
+  occurredAt       DateTime  @default(now())
+  data             Json
+  publishedAt      DateTime?
+
+  @@index([publishedAt])
+  @@map("outbox_events")
 }
