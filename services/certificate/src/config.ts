@@ -11,4 +11,9 @@ export const config = {
     accessKey: process.env.S3_ACCESS_KEY ?? "minio_local",
     secretKey: process.env.S3_SECRET_KEY ?? "minio_local_pw",
   },
+  redisUrl: process.env.REDIS_URL ?? "",
+  authSecret: process.env.CERT_AUTH_SECRET ?? "dev-only-secret-change-me",
+  demoAuth: process.env.DEMO_AUTH !== "false",
+  publicLimitPerMinute: Number(process.env.PUBLIC_LIMIT_PER_MINUTE ?? 600),
+  partnerDefaultLimit: Number(process.env.PARTNER_DEFAULT_LIMIT ?? 5000),
 };

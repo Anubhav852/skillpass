@@ -115,3 +115,60 @@ model OutboxEvent {
   @@index([publishedAt, seq])
   @@map("outbox_events")
 }
+
+// Partner portals. Only a hash of the key is stored.
+model PartnerKey {
+  id                 String         @id @default(uuid())
+  partnerName        String
+  keyHash            String         @unique
+  keyPrefix          String
+  rateLimitPerMinute Int            @default(5000)
+  status             String         @default("ACTIVE")
+  createdAt          DateTime       @default(now())
+  rotatedAt          DateTime?
+  checks             PartnerCheck[]
+
+  @@map("partner_keys")
+}
+
+// Which partner checked which certificate. Step 8 notifies exactly these partners.
+// No foreign key to certificates, so rebuilding the read model never touches it.
+model PartnerCheck {
+  partnerId      String
+  partner        PartnerKey @relation(fields: [partnerId], references: [id])
+  certificateId  String
+  firstCheckedAt DateTime   @default(now())
+  lastCheckedAt  DateTime   @default(now())
+
+  @@id([partnerId, certificateId])
+  @@index([certificateId])
+  @@map("partner_checks")
+}
+
+// Fixed-window counters, used when Redis is unavailable.
+model RateCounter {
+  key         String
+  windowStart BigInt
+  count       Int
+
+  @@id([key, windowStart])
+  @@map("rate_counters")
+}
+
+model CorrectionRequest {
+  id             String    @id @default(uuid())
+  certificateId  String
+  requesterPhone String
+  newName        String
+  reason         String
+  status         String    @default("PENDING")
+  decidedBy      String?
+  decisionReason String?
+  decidedAt      DateTime?
+  replacementId  String?
+  createdAt      DateTime  @default(now())
+
+  @@index([certificateId])
+  @@index([requesterPhone])
+  @@map("correction_requests")
+}

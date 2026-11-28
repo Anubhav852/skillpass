@@ -1,6 +1,7 @@
 import { createApp } from "./app";
 import { config } from "./config";
 import { handleEnvelope } from "./consumer";
+import { PgCounter, RateLimiter, RedisCounter, RedisKV, VerifyCache, makeRedis } from "./limits";
 import { KafkaPublisher, makeKafka, runConsumer } from "./kafka";
 import { generatePendingPdfs } from "./pdfWorker";
 import { startRelay } from "./relay";
@@ -10,10 +11,15 @@ const log = (level: string, message: string, extra: object = {}) =>
   console.log(JSON.stringify({ level, message, ...extra }));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-createApp().listen(config.port, () => log("info", `certificate service listening on ${config.port}`));
+const redis = makeRedis(config.redisUrl);
+const store = S3FileStore.fromConfig();
+createApp({
+  store,
+  limiter: new RateLimiter(redis ? new RedisCounter(redis) : null, new PgCounter()),
+  cache: new VerifyCache(redis ? new RedisKV(redis) : null),
+}).listen(config.port, () => log("info", `certificate service listening on ${config.port}`));
 
 // PDF worker: picks up certificates without a stored file. Safe to repeat; it resumes after a crash.
-const store = S3FileStore.fromConfig();
 let bucketReady = false;
 let busy = false;
 setInterval(async () => {
